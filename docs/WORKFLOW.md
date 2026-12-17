@@ -1,8 +1,8 @@
 # Workflow rationale — the orchestrator's reference
 
 This file holds the orchestrator-facing rationale moved out of [CLAUDE.md](../CLAUDE.md) to keep the
-always-loaded file small; CLAUDE.md holds the rules. Every section below is CLAUDE.md text moved
-verbatim, from one of two sources. From CLAUDE.md as it stood before `b0b4ec3f` (2026-10-07):
+always-loaded file small; CLAUDE.md holds the rules. The original sections came from two
+versions of CLAUDE.md. From CLAUDE.md as it stood before `b0b4ec3f` (2026-10-07):
 Build-command flags, Russian docs freeze (all but its last sub-bullet), rust-analyzer and semble;
 Token economy was written for this file by that commit. From the integration trunk's CLAUDE.md at
 `68ec9312`, which added or rewrote them after the two lines forked at `49f2fcfb`: Gate temp
@@ -29,19 +29,49 @@ measurement, not for tidiness.**
   cull gained a bound query. Neither was visible until the flag was passed. **"Green" without this
   flag means "green up to the first thing already known to be red".**
 
+## Campaign checkpoint
+
+For a live campaign, the lane brief sets `BOYKO_CAMPAIGN_CHECKPOINT` to the absolute path of the
+existing checkpoint file. Before reading it, resolve the path, including symlinks and junctions,
+and verify that the resolved file is outside all Git worktrees and Git metadata. Use that verified
+destination, never an inherited value, guessed path or historical host path.
+
+Before resuming, the orchestrator checks the checkpoint against the campaign and last handoff and
+honours all holds. If the path or file is missing, invalid or unreadable, or the state cannot be
+verified, report **campaign not resumed** and why. Do not invent a checkpoint or launch dependent
+lanes. Only separately authorised, independent work may proceed. At each campaign stop, resolve
+and verify the path again before updating the checkpoint. If the check fails, report it and do
+not write.
+
 ## Gate temp directory
 
-**On the workstation, a gate run sets `TMP`/`TEMP` to `D:/wt/_targets/tmp` first** (RK-18 of the
-unification plan), and the directory must exist before cargo starts — `link.exe` writes its own
-temporaries there, and a missing path is `LINK : fatal error LNK1104: cannot open file
-'…\lnk{…}.tmp'` (MEASURED 2026-09-21 on a one-file crate under `stable-x86_64-pc-windows-msvc`):
+The lane brief must explicitly assign `BOYKO_LANE_SCRATCH`, a unique absolute directory for this
+lane outside all Git worktrees and Git metadata. Before writing, verify the resolved paths, including
+any junctions or symlinks. If the root is missing from the brief, shared or unverified, or a gate
+output would escape it, stop the gate and report why. Never substitute an inherited value, the
+working directory or a historical host path for the lane root.
 
-```powershell
-$env:TMP = 'D:/wt/_targets/tmp'; $env:TEMP = $env:TMP; New-Item -ItemType Directory -Force $env:TMP | Out-Null
-```
-```bash
-mkdir -p D:/wt/_targets/tmp && export TMP=D:/wt/_targets/tmp TEMP=D:/wt/_targets/tmp
-```
+Use absolute paths under this root in the lane process only:
+
+| Under `BOYKO_LANE_SCRATCH` | Before the run |
+|---|---|
+| `tmp/` | Create this directory first. Set both `TMP` and `TEMP` to it before starting Cargo. |
+| `target/` | Set `CARGO_TARGET_DIR` to this lane's own build directory. |
+| `logs/<run>/` | Choose a fresh, unused name per run. Pass the not-yet-created directory to the CI mirror as `--log-dir`. |
+
+For reports, the orchestrator verifies the resolved path of each output file under the lane root
+and assigns it in the brief. Never guess a filename. If the root or file path is missing or
+unverified:
+
+- Do not launch `developer`, `tester` or `doc-writer`. If a path becomes invalid after launch, stop
+  and report the blocker without writing or pasting the report.
+- Only `architect`, `architecture-critic`, `code-reviewer`, `project-analyst`, `researcher` and
+  `results-analyst` may return the report text to the orchestrator without writing, if their work
+  is otherwise admitted.
+
+**Historical measurements (RK-18 and RK-11; these paths are not defaults).** `link.exe` writes its
+own temporaries, and a missing path is `LINK : fatal error LNK1104: cannot open file
+'…\lnk{…}.tmp'` (MEASURED 2026-09-21 on a one-file crate under `stable-x86_64-pc-windows-msvc`).
 
 The reason: `crates/profile_fixture/tests/profile_axis_census.rs` roots its six fat-LTO builds
 (three fixture binaries × two profiles) in two target trees keyed by profile and host (`:226`), and
@@ -791,8 +821,10 @@ cost MORE (+0.4 … +8.6 %), because the merged agent re-reads the earlier stage
   27.9 % of all re-reads. Use `rg -n` + ranged reads (≤ ~200 lines); read summaries, verdict lines and failure excerpts,
   never whole logs. Check `test result:` targets BY NAME against the expected set (equal counts over different sets are
   a vacuous green).
-- **Hand off through files.** Briefs carry paths + section names, never pasted documents; every report is saved;
-  a resume = a commit + a ≤ 1-page `handoff.md`. Split a long agent only at a commit, past ~350k context.
+- **Hand off through files.** Briefs carry paths + section names, never pasted documents. Save reports
+  only to [assigned paths](#gate-temp-directory) and follow that section's role-specific rules when
+  a path is missing. A resume = a commit + a ≤ 1-page `handoff.md`. Split a long agent only at a
+  commit, past ~350k context.
 - **One owner per heavy gate per round.** Developer: check/clippy, its red-firsts, the gates its diff touches.
   Tester: workspace tests, pins, Miri, anchors. (Both ran a workspace check in 21 of 38 lanes.)
 - **Rounds ≥ 2 are delta-scoped**: the confirmed items' red-first on parent and HEAD, ≥ 2 own mutations aimed at the
@@ -803,8 +835,8 @@ cost MORE (+0.4 … +8.6 %), because the merged agent re-reads the earlier stage
   only on a measured escape-rate diff over ≥ ~25 items. Lower effort was measured and rejected.
 - **Small always-loaded floor.** Each 1k tokens in CLAUDE.md / MEMORY.md costs ≈ 0.29 % of all spend: MEMORY.md
   ≤ ~15 KB, measurement tables live in docs; typed agents start at 40–48k vs `claude` 72–89k — prefer typed agents.
-- **Orchestrator.** Workflows return verdicts + paths (≤ ~2k tokens), not full agent texts; read reports by section;
-  restart from the memory checkpoint past ~400k context.
+- **Orchestrator.** For saved reports, return verdicts + paths (≤ ~2k tokens), not full texts. Read reports
+  by section; restart from the memory checkpoint past ~400k context.
 
 ## Russian docs freeze
 
@@ -926,3 +958,39 @@ an RRF fusion with BM25) and is already on — it is not a cross-encoder, so the
 
 ⚠️ `semble mcp` does not exist — it exits 2. The CLI satisfies the integration need on its own.
 Shader grammars are absent (`wgsl`, `hlsl` warn and fall back to line chunking).
+
+## Admission and concurrency on the dev host
+
+The profiles below are starting points for verification, not new performance baselines or changes
+to the [CI mirror](../tools/ci_mirror.py)'s machine guards. Recheck the machine before admitting
+a lane: physical cores, available RAM, free commit, free space on the volume holding the
+worktrees, targets and temporary files, and GPU memory if the lane uses a device. Count other
+projects using the same machine and volume. Keep the actual host paths and measurements in the
+local handoff; use repository-relative links in the shared workflow.
+
+- **Read-only work and short preparation:** scouts, design and independent reviews can proceed
+  alongside a normal build if they do not launch heavy commands or perturb a controlled timing
+  run. Use the same context pack, not several simultaneous full-tree scans. Write only to each
+  role's assigned output path.
+- **CPU builds and tests:** on a host with at least 16 physical cores, try **6 Cargo build jobs**
+  for a normal compile/check and **4** for fat LTO, nested builds or link-heavy checks. Admit the
+  increased profile only with at least 12 GiB available RAM and 24 GiB free commit at start, plus
+  the normal disk guard and space for the lane's expected new artifacts. With less headroom keep
+  the previously verified lower setting or queue the work. For two explicitly lightweight CPU
+  lanes, start with at most eight build workers combined (for example 4 + 4), separate targets
+  and logs, and count companion projects toward the same limit. This does not grant a second
+  heavy gate: one owner still holds the machine-wide heavy lock. Build jobs do not change the
+  [tester's](../.claude/agents/tester.md) documented test-thread counts.
+- **GPU and timing:** give live device work one GPU slot across projects. A compile or binary
+  census does not occupy that slot and is not a render receipt. A controlled timing run still
+  needs a quiet host, not merely an available GPU. Existing locks, holds and device requirements
+  take precedence over this capacity guidance.
+
+Change the job count **between** runs, never in a running gate. To try 8 normal build jobs,
+first complete and log comparable runs at 6 (same revision, compiler, selection and cache
+condition); verify that available RAM stayed above 8 GiB, free commit above 16 GiB, and no
+resource guard or competing project intervened. Keep 8 only if a separate comparable run
+finishes faster with the same verdicts and still has that headroom; otherwise go back to 6
+or 4. Keep cold and warm runs separate, and do not infer a better test or benchmark result from
+a faster compile. The [code reviewer](../.claude/agents/code-reviewer.md) stays independent of
+the test verdict.
