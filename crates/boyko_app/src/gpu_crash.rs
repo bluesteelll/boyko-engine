@@ -114,12 +114,13 @@ pub fn gpu_hang_opted_in() -> bool {
 }
 
 /// The vendor-binary outcome text's bound.
+#[cfg(any(windows, test))]
 const OUTCOME_BYTES: usize = 192;
 
 /// Writes the device-loss report's vendor binary to `$BOYKO_GPU_CRASH_DIR` (or the current
 /// directory) as `boyko-gpu-fault-<unix_s>-<pid>.bin`, and returns what the report prints after
 /// `->`: the path, or why it was not written (`boyko-E3010` for a write failure).
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 #[cold]
 #[inline(never)]
 pub(crate) fn write_vendor_binary(bytes: &[u8]) -> boyko_log::DspBuf<OUTCOME_BYTES> {
