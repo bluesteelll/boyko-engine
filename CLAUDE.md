@@ -3,9 +3,10 @@
 A Rust ECS engine for games, built for **ultimate performance, cache locality, and native parallelism**. No comfort-vs-speed compromises.
 
 **Orchestrator:** read [docs/WORKFLOW.md](docs/WORKFLOW.md) before launching lanes. For a live campaign,
-read and verify the checkpoint file at the absolute `BOYKO_CAMPAIGN_CHECKPOINT` path given in the
-lane brief. If the path or file is missing or unverified, report **campaign not resumed** and why.
-Do not start lanes that depend on it.
+verify that the absolute `BOYKO_CAMPAIGN_CHECKPOINT` path in the lane brief resolves to a file
+outside all Git worktrees and Git metadata before reading or updating it. If the path or checkpoint
+is missing or unverified, report **campaign not resumed** and why. Do not start dependent lanes.
+See [checkpoint checks](docs/WORKFLOW.md#campaign-checkpoint).
 
 ## Layout (branch `ecs`)
 
@@ -220,9 +221,10 @@ number of agents.
   (≤ ~200 lines); read summaries, verdicts, failure excerpts — never whole logs. Check `test result:`
   targets BY NAME against the expected set (equal counts over different sets are a vacuous green).
 - **Hand off through files:** briefs carry paths + section names, never pasted documents. Save reports
-  only at paths the orchestrator verified and assigned in the brief. Without one, return the text to
-  the orchestrator without writing. A resume = a commit + a ≤ 1-page `handoff.md`. Split a long agent
-  only at a commit, past ~350k context.
+  only at [verified paths](docs/WORKFLOW.md#gate-temp-directory) assigned in the brief. Do not launch
+  `developer`, `tester` or `doc-writer` without one. Only the six roles listed there may return report
+  text to the orchestrator without writing. A resume = a commit + a ≤ 1-page `handoff.md`. Split a long
+  agent only at a commit, past ~350k context.
 - **One owner per heavy gate per round** — developer: check/clippy, its red-firsts, the gates its diff
   touches; tester: workspace tests, pins, Miri, anchors.
 - **Rounds ≥ 2 are delta-scoped:** the confirmed items' red-first on parent and HEAD, ≥ 2 own mutations

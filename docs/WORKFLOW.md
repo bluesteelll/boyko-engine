@@ -32,11 +32,16 @@ measurement, not for tidiness.**
 ## Campaign checkpoint
 
 For a live campaign, the lane brief sets `BOYKO_CAMPAIGN_CHECKPOINT` to the absolute path of the
-checkpoint file. Before resuming, the orchestrator reads it, checks it against the campaign and
-last handoff, and honours all holds. If the path is absent, the file is unreadable or missing, or
-the state cannot be verified, report **campaign not resumed** and the reason. Do not invent a
-checkpoint or launch dependent lanes. Only separately authorised, independent work may proceed.
-The orchestrator updates the verified checkpoint at each campaign stop.
+existing checkpoint file. Before reading it, resolve the path, including symlinks and junctions,
+and verify that the resolved file is outside all Git worktrees and Git metadata. Use that verified
+destination, never an inherited value, guessed path or historical host path.
+
+Before resuming, the orchestrator checks the checkpoint against the campaign and last handoff and
+honours all holds. If the path or file is missing, invalid or unreadable, or the state cannot be
+verified, report **campaign not resumed** and why. Do not invent a checkpoint or launch dependent
+lanes. Only separately authorised, independent work may proceed. At each campaign stop, resolve
+and verify the path again before updating the checkpoint. If the check fails, report it and do
+not write.
 
 ## Gate temp directory
 
@@ -44,7 +49,7 @@ The lane brief must explicitly assign `BOYKO_LANE_SCRATCH`, a unique absolute di
 lane outside all Git worktrees and Git metadata. Before writing, verify the resolved paths, including
 any junctions or symlinks. If the root is missing from the brief, shared or unverified, or a gate
 output would escape it, stop the gate and report why. Never substitute an inherited value, the
-working directory or a historical host path for either assignment.
+working directory or a historical host path for the lane root.
 
 Use absolute paths under this root in the lane process only:
 
@@ -54,9 +59,15 @@ Use absolute paths under this root in the lane process only:
 | `target/` | Set `CARGO_TARGET_DIR` to this lane's own build directory. |
 | `logs/<run>/` | Choose a fresh, unused name per run. Pass the not-yet-created directory to the CI mirror as `--log-dir`. |
 
-For reports, the orchestrator verifies and assigns each role a specific file under the lane root
-in the brief. If either the root or file path is missing or unverified, return the report text to
-the orchestrator without writing. Never guess a filename.
+For reports, the orchestrator verifies the resolved path of each output file under the lane root
+and assigns it in the brief. Never guess a filename. If the root or file path is missing or
+unverified:
+
+- Do not launch `developer`, `tester` or `doc-writer`. If a path becomes invalid after launch, stop
+  and report the blocker without writing or pasting the report.
+- Only `architect`, `architecture-critic`, `code-reviewer`, `project-analyst`, `researcher` and
+  `results-analyst` may return the report text to the orchestrator without writing, if their work
+  is otherwise admitted.
 
 **Historical measurements (RK-18 and RK-11; these paths are not defaults).** `link.exe` writes its
 own temporaries, and a missing path is `LINK : fatal error LNK1104: cannot open file
@@ -811,8 +822,9 @@ cost MORE (+0.4 … +8.6 %), because the merged agent re-reads the earlier stage
   never whole logs. Check `test result:` targets BY NAME against the expected set (equal counts over different sets are
   a vacuous green).
 - **Hand off through files.** Briefs carry paths + section names, never pasted documents. Save reports
-  only to [assigned paths](#gate-temp-directory); otherwise return the text to the orchestrator without writing.
-  A resume = a commit + a ≤ 1-page `handoff.md`. Split a long agent only at a commit, past ~350k context.
+  only to [assigned paths](#gate-temp-directory) and follow that section's role-specific rules when
+  a path is missing. A resume = a commit + a ≤ 1-page `handoff.md`. Split a long agent only at a
+  commit, past ~350k context.
 - **One owner per heavy gate per round.** Developer: check/clippy, its red-firsts, the gates its diff touches.
   Tester: workspace tests, pins, Miri, anchors. (Both ran a workspace check in 21 of 38 lanes.)
 - **Rounds ≥ 2 are delta-scoped**: the confirmed items' red-first on parent and HEAD, ≥ 2 own mutations aimed at the
