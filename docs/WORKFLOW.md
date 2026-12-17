@@ -1,8 +1,8 @@
 # Workflow rationale — the orchestrator's reference
 
 This file holds the orchestrator-facing rationale moved out of [CLAUDE.md](../CLAUDE.md) to keep the
-always-loaded file small; CLAUDE.md holds the rules. Every section below is CLAUDE.md text moved
-verbatim, from one of two sources. From CLAUDE.md as it stood before `b0b4ec3f` (2026-10-07):
+always-loaded file small; CLAUDE.md holds the rules. The original sections came from two
+versions of CLAUDE.md. From CLAUDE.md as it stood before `b0b4ec3f` (2026-10-07):
 Build-command flags, Russian docs freeze (all but its last sub-bullet), rust-analyzer and semble;
 Token economy was written for this file by that commit. From the integration trunk's CLAUDE.md at
 `68ec9312`, which added or rewrote them after the two lines forked at `49f2fcfb`: Gate temp
@@ -29,19 +29,38 @@ measurement, not for tidiness.**
   cull gained a bound query. Neither was visible until the flag was passed. **"Green" without this
   flag means "green up to the first thing already known to be red".**
 
+## Campaign checkpoint
+
+For a live campaign, the lane brief sets `BOYKO_CAMPAIGN_CHECKPOINT` to the absolute path of the
+checkpoint file. Before resuming, the orchestrator reads it, checks it against the campaign and
+last handoff, and honours all holds. If the path is absent, the file is unreadable or missing, or
+the state cannot be verified, report **campaign not resumed** and the reason. Do not invent a
+checkpoint or launch dependent lanes. Only separately authorised, independent work may proceed.
+The orchestrator updates the verified checkpoint at each campaign stop.
+
 ## Gate temp directory
 
-**On the workstation, a gate run sets `TMP`/`TEMP` to `D:/wt/_targets/tmp` first** (RK-18 of the
-unification plan), and the directory must exist before cargo starts — `link.exe` writes its own
-temporaries there, and a missing path is `LINK : fatal error LNK1104: cannot open file
-'…\lnk{…}.tmp'` (MEASURED 2026-09-21 on a one-file crate under `stable-x86_64-pc-windows-msvc`):
+The lane brief must explicitly assign `BOYKO_LANE_SCRATCH`, a unique absolute directory for this
+lane outside all Git worktrees and Git metadata. Before writing, verify the resolved paths, including
+any junctions or symlinks. If the root is missing from the brief, shared or unverified, or a gate
+output would escape it, stop the gate and report why. Never substitute an inherited value, the
+working directory or a historical host path for either assignment.
 
-```powershell
-$env:TMP = 'D:/wt/_targets/tmp'; $env:TEMP = $env:TMP; New-Item -ItemType Directory -Force $env:TMP | Out-Null
-```
-```bash
-mkdir -p D:/wt/_targets/tmp && export TMP=D:/wt/_targets/tmp TEMP=D:/wt/_targets/tmp
-```
+Use absolute paths under this root in the lane process only:
+
+| Under `BOYKO_LANE_SCRATCH` | Before the run |
+|---|---|
+| `tmp/` | Create this directory first. Set both `TMP` and `TEMP` to it before starting Cargo. |
+| `target/` | Set `CARGO_TARGET_DIR` to this lane's own build directory. |
+| `logs/<run>/` | Choose a fresh, unused name per run. Pass the not-yet-created directory to the CI mirror as `--log-dir`. |
+
+For reports, the orchestrator verifies and assigns each role a specific file under the lane root
+in the brief. If either the root or file path is missing or unverified, return the report text to
+the orchestrator without writing. Never guess a filename.
+
+**Historical measurements (RK-18 and RK-11; these paths are not defaults).** `link.exe` writes its
+own temporaries, and a missing path is `LINK : fatal error LNK1104: cannot open file
+'…\lnk{…}.tmp'` (MEASURED 2026-09-21 on a one-file crate under `stable-x86_64-pc-windows-msvc`).
 
 The reason: `crates/profile_fixture/tests/profile_axis_census.rs` roots its six fat-LTO builds
 (three fixture binaries × two profiles) in two target trees keyed by profile and host (`:226`), and
@@ -791,8 +810,9 @@ cost MORE (+0.4 … +8.6 %), because the merged agent re-reads the earlier stage
   27.9 % of all re-reads. Use `rg -n` + ranged reads (≤ ~200 lines); read summaries, verdict lines and failure excerpts,
   never whole logs. Check `test result:` targets BY NAME against the expected set (equal counts over different sets are
   a vacuous green).
-- **Hand off through files.** Briefs carry paths + section names, never pasted documents; every report is saved;
-  a resume = a commit + a ≤ 1-page `handoff.md`. Split a long agent only at a commit, past ~350k context.
+- **Hand off through files.** Briefs carry paths + section names, never pasted documents. Save reports
+  only to [assigned paths](#gate-temp-directory); otherwise return the text to the orchestrator without writing.
+  A resume = a commit + a ≤ 1-page `handoff.md`. Split a long agent only at a commit, past ~350k context.
 - **One owner per heavy gate per round.** Developer: check/clippy, its red-firsts, the gates its diff touches.
   Tester: workspace tests, pins, Miri, anchors. (Both ran a workspace check in 21 of 38 lanes.)
 - **Rounds ≥ 2 are delta-scoped**: the confirmed items' red-first on parent and HEAD, ≥ 2 own mutations aimed at the
@@ -803,8 +823,8 @@ cost MORE (+0.4 … +8.6 %), because the merged agent re-reads the earlier stage
   only on a measured escape-rate diff over ≥ ~25 items. Lower effort was measured and rejected.
 - **Small always-loaded floor.** Each 1k tokens in CLAUDE.md / MEMORY.md costs ≈ 0.29 % of all spend: MEMORY.md
   ≤ ~15 KB, measurement tables live in docs; typed agents start at 40–48k vs `claude` 72–89k — prefer typed agents.
-- **Orchestrator.** Workflows return verdicts + paths (≤ ~2k tokens), not full agent texts; read reports by section;
-  restart from the memory checkpoint past ~400k context.
+- **Orchestrator.** For saved reports, return verdicts + paths (≤ ~2k tokens), not full texts. Read reports
+  by section; restart from the memory checkpoint past ~400k context.
 
 ## Russian docs freeze
 

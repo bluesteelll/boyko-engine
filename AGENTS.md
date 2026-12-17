@@ -2,7 +2,10 @@
 
 A Rust ECS engine for games, built for **ultimate performance, cache locality, and native parallelism**. No comfort-vs-speed compromises.
 
-**Orchestrator: read [docs/WORKFLOW.md](docs/WORKFLOW.md) and `D:/tmp/phys-orch/RESUME.md` (the live campaign checkpoint, rewritten at every stop) before launching lanes.**
+**Orchestrator:** read [docs/WORKFLOW.md](docs/WORKFLOW.md) before launching lanes. For a live campaign,
+read and verify the checkpoint file at the absolute `BOYKO_CAMPAIGN_CHECKPOINT` path given in the
+lane brief. If the path or file is missing or unverified, report **campaign not resumed** and why.
+Do not start lanes that depend on it.
 
 ## Layout (branch `ecs`)
 
@@ -31,6 +34,13 @@ Full subsystem map → [docs/FEATURE_MAP.md](docs/FEATURE_MAP.md) (first point o
 
 ## Build commands
 
+**Before a gate**, verify the lane brief assigns `BOYKO_LANE_SCRATCH`, a unique absolute directory
+outside Git. If not, stop without writing. Use absolute paths under it: create `tmp/` before Cargo
+starts and set `TMP` and `TEMP` to it. Set `CARGO_TARGET_DIR` to `target/` and use a fresh
+`logs/<run>/` for each run.
+See [lane paths](docs/WORKFLOW.md#gate-temp-directory) and
+[host limits](docs/WORKFLOW.md#admission-and-concurrency-on-the-dev-host).
+
 ```powershell
 cargo check --workspace --all-targets                            # fast type check
 cargo build --release                                            # release build
@@ -45,18 +55,6 @@ root manifest type-checks a subset and reports success; without `--no-fail-fast`
 the first failing target, so one known-red target shadows every target behind it — **"green" without
 it means "green up to the first thing already known to be red".**
 (rationale and measurements: docs/WORKFLOW.md#build-command-flags)
-
-**On the workstation, a gate run sets `TMP`/`TEMP` to `D:/wt/_targets/tmp` first** (RK-18 of the
-unification plan), and the directory must exist before cargo starts — `link.exe` writes its own
-temporaries there, and a missing path is `LINK : fatal error LNK1104`:
-
-```powershell
-$env:TMP = 'D:/wt/_targets/tmp'; $env:TEMP = $env:TMP; New-Item -ItemType Directory -Force $env:TMP | Out-Null
-```
-```bash
-mkdir -p D:/wt/_targets/tmp && export TMP=D:/wt/_targets/tmp TEMP=D:/wt/_targets/tmp
-```
-(rationale and measurements: docs/WORKFLOW.md#gate-temp-directory)
 
 **`Cargo.lock` is tracked (2026-09-24), and CI runs every cargo build with `--locked`.** A worktree
 created before that commit holds an untracked `Cargo.lock`: move it aside before merging a commit that
@@ -221,9 +219,10 @@ number of agents.
 - **Logs live on disk, not in context** (an output is re-read every later turn): `rg -n` + ranged reads
   (≤ ~200 lines); read summaries, verdicts, failure excerpts — never whole logs. Check `test result:`
   targets BY NAME against the expected set (equal counts over different sets are a vacuous green).
-- **Hand off through files:** briefs carry paths + section names, never pasted documents; every report
-  is saved; a resume = a commit + a ≤ 1-page `handoff.md`. Split a long agent only at a commit, past
-  ~350k context.
+- **Hand off through files:** briefs carry paths + section names, never pasted documents. Save reports
+  only at paths the orchestrator verified and assigned in the brief. Without one, return the text to
+  the orchestrator without writing. A resume = a commit + a ≤ 1-page `handoff.md`. Split a long agent
+  only at a commit, past ~350k context.
 - **One owner per heavy gate per round** — developer: check/clippy, its red-firsts, the gates its diff
   touches; tester: workspace tests, pins, Miri, anchors.
 - **Rounds ≥ 2 are delta-scoped:** the confirmed items' red-first on parent and HEAD, ≥ 2 own mutations
@@ -234,8 +233,8 @@ number of agents.
   measured and rejected.
 - **Small always-loaded floor** (CLAUDE.md / MEMORY.md are paid every turn of every agent): MEMORY.md
   ≤ ~15 KB, measurement tables live in docs; prefer typed agents (smaller start context).
-- **Orchestrator:** workflows return verdicts + paths (≤ ~2k tokens), not full agent texts; read
-  reports by section; restart from the memory checkpoint past ~400k context.
+- **Orchestrator:** for saved reports, return verdicts + paths (≤ ~2k tokens), not full texts.
+  Read reports by section; restart from the memory checkpoint past ~400k context.
 
 ## Communication
 
