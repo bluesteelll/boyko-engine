@@ -926,3 +926,39 @@ an RRF fusion with BM25) and is already on — it is not a cross-encoder, so the
 
 ⚠️ `semble mcp` does not exist — it exits 2. The CLI satisfies the integration need on its own.
 Shader grammars are absent (`wgsl`, `hlsl` warn and fall back to line chunking).
+
+## Admission and concurrency on the dev host
+
+The profiles below are starting points for verification, not new performance baselines or changes
+to the [CI mirror](../tools/ci_mirror.py)'s machine guards. Recheck the machine before admitting
+a lane: physical cores, available RAM, free commit, free space on the volume holding the
+worktrees, targets and temporary files, and GPU memory if the lane uses a device. Count other
+projects using the same machine and volume. Keep the actual host paths and measurements in the
+local handoff; use repository-relative links in the shared workflow.
+
+- **Read-only work and short preparation:** scouts, design and independent reviews can proceed
+  alongside a normal build if they do not launch heavy commands or perturb a controlled timing
+  run. Use the same context pack, not several simultaneous full-tree scans. Write only to each
+  role's assigned output path.
+- **CPU builds and tests:** on a host with at least 16 physical cores, try **6 Cargo build jobs**
+  for a normal compile/check and **4** for fat LTO, nested builds or link-heavy checks. Admit the
+  increased profile only with at least 12 GiB available RAM and 24 GiB free commit at start, plus
+  the normal disk guard and space for the lane's expected new artifacts. With less headroom keep
+  the previously verified lower setting or queue the work. For two explicitly lightweight CPU
+  lanes, start with at most eight build workers combined (for example 4 + 4), separate targets
+  and logs, and count companion projects toward the same limit. This does not grant a second
+  heavy gate: one owner still holds the machine-wide heavy lock. Build jobs do not change the
+  [tester's](../.claude/agents/tester.md) documented test-thread counts.
+- **GPU and timing:** give live device work one GPU slot across projects. A compile or binary
+  census does not occupy that slot and is not a render receipt. A controlled timing run still
+  needs a quiet host, not merely an available GPU. Existing locks, holds and device requirements
+  take precedence over this capacity guidance.
+
+Change the job count **between** runs, never in a running gate. To try 8 normal build jobs,
+first complete and log comparable runs at 6 (same revision, compiler, selection and cache
+condition); verify that available RAM stayed above 8 GiB, free commit above 16 GiB, and no
+resource guard or competing project intervened. Keep 8 only if a separate comparable run
+finishes faster with the same verdicts and still has that headroom; otherwise go back to 6
+or 4. Keep cold and warm runs separate, and do not infer a better test or benchmark result from
+a faster compile. The [code reviewer](../.claude/agents/code-reviewer.md) stays independent of
+the test verdict.
